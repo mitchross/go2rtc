@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/AlexxIT/go2rtc/pkg/core"
-	"github.com/stretchr/testify/require"
 )
 
 func TestVideoBytesIgnoresAudio(t *testing.T) {
@@ -14,14 +13,22 @@ func TestVideoBytesIgnoresAudio(t *testing.T) {
 
 	before := videoBytes(receivers, 1500)
 	audio.Bytes += 9000 // audio keeps flowing, video is frozen
-	require.Equal(t, before, videoBytes(receivers, 10500))
+	if got := videoBytes(receivers, 10500); got != before {
+		t.Fatalf("audio changed video bytes: %d, want %d", got, before)
+	}
 
 	video.Bytes += 10
-	require.NotEqual(t, before, videoBytes(receivers, 10510))
+	if got := videoBytes(receivers, 10510); got == before {
+		t.Fatalf("video bytes did not change: %d", got)
+	}
 }
 
 func TestVideoBytesFallsBackToTotal(t *testing.T) {
 	audio := &core.Receiver{Node: core.Node{Codec: &core.Codec{Name: core.CodecOpus}}, Bytes: 500}
-	require.Equal(t, 700, videoBytes([]*core.Receiver{audio}, 700))
-	require.Equal(t, 42, videoBytes(nil, 42))
+	if got := videoBytes([]*core.Receiver{audio}, 700); got != 700 {
+		t.Fatalf("got %d, want 700", got)
+	}
+	if got := videoBytes(nil, 42); got != 42 {
+		t.Fatalf("got %d, want 42", got)
+	}
 }

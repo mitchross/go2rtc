@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -35,8 +36,11 @@ type Conn struct {
 
 	pc *webrtc.PeerConnection
 
-	offer  string
-	closed core.Waiter
+	offer    string
+	closed   core.Waiter
+	rtcpOnce sync.Once
+
+	receiverMu sync.Mutex
 }
 
 func NewConn(pc *webrtc.PeerConnection) *Conn {
@@ -179,6 +183,15 @@ func (c *Conn) onConnectionStateChange(state webrtc.PeerConnectionState) {
 
 	switch state {
 	case webrtc.PeerConnectionStateConnected:
+		// Pion's NACK responder runs while RTCP is read. Without this,
+		// receivers request missing RTP packets but never receive repairs.
+		// Start only once; an ICE transition must not add competing readers.
+		// The same reader passes PLI/FIR to the source of the track.
+		c.rtcpOnce.Do(func() {
+			for _, sender := range c.pc.GetSenders() {
+				go readRTCP(sender)
+			}
+		})
 		for _, sender := range c.Senders {
 			sender.Start()
 		}
@@ -251,11 +264,7 @@ func (c *Conn) getMediaCodec(remote *webrtc.TrackRemote) (*core.Media, *core.Cod
 		}
 	}
 
-	// fix moment when core.ModePassiveProducer or core.ModeActiveProducer
-	// sends new codec with new payload type to same media
-	// check GetTrack
-	panic(core.Caller())
-
+	// Ignore tracks that have no matching negotiated media or codec.
 	return nil, nil
 }
 
