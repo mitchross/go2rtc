@@ -40,13 +40,14 @@ func AddPreload(name, rawQuery string) error {
 		return err
 	}
 
+	// Keep camera I/O outside the global preload lock.
 	preloadsMu.Lock()
-	old := preloads[name]
+	prev := preloads[name]
 	preloads[name] = &Preload{stream: stream, Cons: cons, Query: rawQuery}
 	preloadsMu.Unlock()
 
-	if old != nil {
-		old.stream.RemoveConsumer(old.Cons)
+	if prev != nil {
+		prev.stream.RemoveConsumer(prev.Cons)
 	}
 	return nil
 }
@@ -75,11 +76,12 @@ func addPreloadRetry(name, rawQuery string, delays []time.Duration) {
 
 func DelPreload(name string) error {
 	preloadsMu.Lock()
-	defer preloadsMu.Unlock()
+	p := preloads[name]
+	delete(preloads, name)
+	preloadsMu.Unlock()
 
-	if p := preloads[name]; p != nil {
+	if p != nil {
 		p.stream.RemoveConsumer(p.Cons)
-		delete(preloads, name)
 		return nil
 	}
 
